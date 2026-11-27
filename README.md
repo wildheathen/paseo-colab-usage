@@ -11,8 +11,23 @@ The plugin runs Google's [`google-colab-cli`](https://github.com/googlecolab/goo
 command `colab usage` on the daemon machine and parses its text. That command reads an internal
 Colab endpoint, so it can change or stop working at any time.
 
+## Active machine alert
+Optional and **off by default**. Turn it on in **Settings > Plugins > Colab usage** (cog icon).
+
+| Setting | Choices | Default |
+|---|---|---|
+| First alert after | 5, 15, 30, 60, 120 minutes | 30 |
+| Repeat every | 15, 30, 60, 120 minutes | 60 |
+
+While it is on, the daemon runs `colab usage` every 10 minutes (sooner when an alert is due) and
+sends a Paseo notification if a machine stays active. It never stops a machine.
+
+Limits: it works only while the Paseo daemon runs, and the time is counted from the first check
+that saw the machine. Do not rely on it as your only safeguard against spending units.
+Notifications can be muted in **Settings > Notifications**.
+
 ## Requirements
-- Paseo 0.11 or later (tested on 0.18.0)
+- Paseo 0.18 or later (tested on 0.18.0)
 - `google-colab-cli` (tested with 0.8.0), signed in
 - Linux or macOS. On Windows, install it inside WSL. Google does not list Windows or WSL as
   supported. Only Windows with WSL (Ubuntu 22.04) has been tested; native Linux and macOS have not.
@@ -43,11 +58,15 @@ your profile and email, **Google Cloud (`cloud-platform`)**, Colab, and Drive fi
 opened with the app. You can revoke it at <https://myaccount.google.com/permissions>.
 
 ## Add it to Paseo
-Enable plugins in **Settings > Plugins**, then install this repository or a local copy of it.
+Enable plugins in **Settings > Plugins**, then run on the daemon machine:
+
+```bash
+paseo plugin install github:wildheathen/paseo-colab-usage
+```
 
 Plugins are trusted code without a sandbox: they can access files, processes, credentials and the
-network of the daemon machine. Read the code first. All of it is in `index.server.ts` and
-`server/colab.ts`.
+network of the daemon machine. Read the code first. The code is in the `index.*` files and in
+`client/`, `server/` and `shared/`.
 
 ## Options
 Environment variables of the Paseo daemon. Restart Paseo after changing them.
@@ -71,3 +90,7 @@ npm install
 npm test
 npm run typecheck
 ```
+
+## License
+Copyright (C) 2026 wildheathen. Released under the [GNU General Public License v3.0](LICENSE),
+without any warranty.

@@ -30,7 +30,7 @@
 
 **Interfaces (produces):**
 - `parseUsage(stdout: string): { balance: number; ratePerHour: number; assignments: number } | null`
-- `toReport(usage): UsageReport`: balance `{id:"compute_units", label:"Compute units", remaining, unit:"credits"}`; details `rate` ("Usage rate", "1.54 units/h"), `machines` ("Active machines", "1", tone `warning` if > 0), and `hours_left` ("Time left at this rate", "188 h 12 min") only when rate > 0.
+- `toReport(usage): UsageReport`: balance `{id:"compute_units", label:"Compute units", remaining, unit:"credits"}`; details `rate` ("Usage rate", "1.54 units/h"), `machines` ("Active machines", "1", tone `warning` if > 0), and `hours_left` ("Time left at this rate", "188 h 11 min") only when rate > 0.
 
 - [ ] Write tests: `parses the three lines` (`289.81`, `1.54`, `1`), `ignores surrounding warnings`, `returns null when a line is missing`, `omits hours left at zero rate`, `shows hours left when running`.
 - [ ] Run `npm test`; expect FAIL (module missing).

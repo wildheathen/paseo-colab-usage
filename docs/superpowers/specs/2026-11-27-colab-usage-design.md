@@ -1,35 +1,38 @@
-# Plugin Paseo: consumo di Google Colab
+# Paseo plugin: Google Colab usage
 
-## Scopo
-Vedere in **Usage** di Paseo il saldo delle unità di calcolo Colab, il consumo orario e le
-macchine attive, per accorgersi subito di una macchina lasciata accesa. Il plugin deve poter
-essere usato anche da altri (repository pubblico, in seguito e solo con il consenso dell'autore).
+## Purpose
+Show in Paseo under **Usage** the Colab compute-unit balance, the hourly rate and the active
+machines, so that a machine left running is noticed right away. Others must be able to use the
+plugin too (public repository, later and only with the author's consent).
 
-## Obiettivi e non obiettivi
-- Mostra: saldo, consumo orario, macchine attive, ore rimaste stimate quando il consumo è > 0.
-- Legge soltanto: non crea, ferma o modifica macchine.
-- Non gestisce token: l'accesso è quello di `google-colab-cli`.
-- Nessun dato personale o percorso del singolo utente nel repository.
+## Goals and non-goals
+- Shows: balance, hourly rate, active machines, and the estimated time left when the rate is > 0.
+- Read only: it never creates, stops or changes machines.
+- Handles no tokens: the sign-in belongs to `google-colab-cli`.
+- No personal data or user-specific paths in the repository.
 
-## Approcci considerati
-1. **Eseguire `colab usage` e leggerne il testo** (scelto): strumento ufficiale, nessun token
-   gestito dal plugin. Il formato del testo può cambiare tra versioni.
-2. Chiamare direttamente l'indirizzo interno di Google: richiede di gestire i token.
-3. Leggere la pagina web di Colab: fragile.
+## Approaches considered
+1. **Run `colab usage` and read its text** (chosen): official tool, no token handled by the
+   plugin. The text format can change between versions.
+2. Call Google's internal endpoint directly: requires handling tokens.
+3. Scrape the Colab web page: fragile.
 
-## Vincoli
-- Paseo 0.11 o successivo (fonti usage per plugin). Verificato qui con 0.18.0.
-- `google-colab-cli` 0.8.0: Linux e macOS. Su Windows si passa da WSL (non dichiarato da Google).
-- Nessuna scheda se lo strumento non è installato.
-- Il comando non deve restare in attesa di input (stdin chiuso) e deve finire entro 15 secondi
-  (Paseo concede 20 secondi a ogni lettura).
-- Su WSL non c'è un portachiavi: l'utente ha scelto il salvataggio del token in un file in chiaro
-  (`keyrings.alt`). Il README deve dirlo, con il rischio e come revocare l'accesso.
+## Constraints
+- Paseo 0.11 or later for usage sources; raised to 0.18 by the active machine alert. Verified with 0.18.0.
+- `google-colab-cli` 0.8.0: Linux and macOS. On Windows it runs through WSL (not declared as
+  supported by Google).
+- No card if the tool is not installed.
+- The command must not wait for input (stdin closed) and must finish within 15 seconds (Paseo
+  allows 20 seconds for each fetch).
+- WSL has no keyring: the user chose to store the token in a plain text file (`keyrings.alt`).
+  The README must say so, with the risk and how to revoke access.
 
-## Decisioni lasciate a chi sviluppa
-- Variabili d'ambiente per scegliere distribuzione WSL e percorso del comando.
-- Testi mostrati in caso di errore.
+## Left to the implementer
+- Environment variables to choose the WSL distribution and the command path.
+- Error texts.
 
-## Verifica da fare nella prova reale
-- Il formato di `colab usage` (letto nel codice 0.8.0, non ancora osservato dal vivo).
-- Che un file di token salvato dopo l'accesso venga riletto senza richiedere di nuovo il login.
+## To verify live
+- The `colab usage` format (read in the 0.8.0 source before implementation).
+- That the token file saved at sign-in is read again without asking to sign in.
+
+Both were verified on Windows with WSL on 2026-11-27, with no machine running.

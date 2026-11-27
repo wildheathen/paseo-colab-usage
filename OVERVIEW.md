@@ -3,6 +3,10 @@
 Shows Google Colab compute units under Usage: balance, hourly rate, active machines and the time
 left while something is running.
 
+An optional alert, off by default, sends a Paseo notification when a machine stays active. Turn it
+on in the plugin settings. While on, it checks Colab every 10 minutes or sooner. It works only
+while the Paseo daemon runs and never stops a machine.
+
 ## How it works
 
 It runs the `colab usage` command of Google's google-colab-cli on the daemon machine, through WSL
@@ -10,7 +14,7 @@ on Windows, and reads its output. It is unofficial and only reads.
 
 ## Setup
 
-You need Paseo 0.11 or later and google-colab-cli 0.8.0, signed in. It works on Linux and macOS,
+You need Paseo 0.18 or later and google-colab-cli 0.8.0, signed in. It works on Linux and macOS,
 and on Windows through WSL. Only Windows with WSL has been tested.
 
 ## Data and limits

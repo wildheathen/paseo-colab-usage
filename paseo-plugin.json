@@ -2,6 +2,6 @@
   "id": "colab-usage",
   "name": "Colab usage",
   "requirements": {
-    "paseo": ">=0.11.0"
+    "paseo": ">=0.18.0"
   }
 }

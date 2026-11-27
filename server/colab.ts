@@ -70,21 +70,30 @@ export async function discover(
 const failure = (error: string): UsageReport => ({ status: "error", error });
 
 /** Error texts are fixed: command output can hold sign-in URLs, emails or tokens. */
+export async function readUsage(
+  run: Run = runProcess,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ usage: ColabUsage } | { error: string }> {
+  const { file, args } = buildCommand("usage", platform, env);
+  const { code, stdout, stderr, timedOut } = await run(file, args);
+  if (timedOut) return { error: "colab usage timed out." };
+  if (`${stdout}\n${stderr}`.includes("authorization code")) {
+    return { error: "Sign in needed: run `colab usage` in a terminal (inside WSL on Windows)." };
+  }
+  if (code !== 0) return { error: "colab usage failed. Run it in a terminal to see why." };
+  const usage = parseUsage(stdout);
+  return usage ? { usage } : { error: "Unrecognized output from colab usage." };
+}
+
 export async function fetchUsage(
   _input: unknown,
   run: Run = runProcess,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<UsageReport> {
-  const { file, args } = buildCommand("usage", platform, env);
-  const { code, stdout, stderr, timedOut } = await run(file, args);
-  if (timedOut) return failure("colab usage timed out.");
-  if (`${stdout}\n${stderr}`.includes("authorization code")) {
-    return failure("Sign in needed: run `colab usage` in a terminal (inside WSL on Windows).");
-  }
-  if (code !== 0) return failure("colab usage failed. Run it in a terminal to see why.");
-  const usage = parseUsage(stdout);
-  return usage ? toReport(usage) : failure("Unrecognized output from colab usage.");
+  const result = await readUsage(run, platform, env);
+  return "usage" in result ? toReport(result.usage) : failure(result.error);
 }
 
 export interface ColabUsage {
