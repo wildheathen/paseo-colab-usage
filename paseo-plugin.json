@@ -1,0 +1,7 @@
+{
+  "id": "colab-usage",
+  "name": "Colab usage",
+  "requirements": {
+    "paseo": ">=0.11.0"
+  }
+}

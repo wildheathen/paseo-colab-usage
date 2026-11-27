@@ -1,0 +1,25 @@
+{
+  "name": "paseo-colab-usage",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "icon.svg",
+    "index.server.ts",
+    "server/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/colab.test.ts"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.18.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "~19.2.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
