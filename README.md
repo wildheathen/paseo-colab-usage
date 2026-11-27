@@ -1,5 +1,7 @@
 # Colab usage for Paseo
 
+*Dedicated to Renato Balestra, a hero.*
+
 Shows your Google Colab compute units in Paseo under **Usage**: balance, hourly rate, active
 machines and, while something is running, the time left at that rate.
 
