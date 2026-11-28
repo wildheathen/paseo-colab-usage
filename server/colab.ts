@@ -7,6 +7,7 @@ import type {
 } from "@getpaseo/plugin/server/usage";
 
 const TIMEOUT_MS = 15_000;
+const IDLE_RECHECK_MS = 30 * 60_000;
 
 // $1 is the action, $2 the optional CLI path. Values stay positional, never inside the script.
 const SCRIPT = [
@@ -86,14 +87,93 @@ export async function readUsage(
   return usage ? { usage } : { error: "Unrecognized output from colab usage." };
 }
 
-export async function fetchUsage(
-  _input: unknown,
-  run: Run = runProcess,
-  platform: NodeJS.Platform = process.platform,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<UsageReport> {
-  const result = await readUsage(run, platform, env);
-  return "usage" in result ? toReport(result.usage) : failure(result.error);
+export type UsageResult = Awaited<ReturnType<typeof readUsage>>;
+
+/** `at` is when the reading was made; `cached` marks one made for an earlier call. */
+export type Reading<T> = T & { at: number; cached?: true };
+
+/**
+ * Remembers the last reading while `keep` accepts it. Concurrent calls share the reading in
+ * progress. A reading that throws is not remembered.
+ */
+function remember<T>(
+  read: () => Promise<T>,
+  now: () => number,
+  keep: (value: T, age: number) => boolean,
+): () => Promise<Reading<{ value: T }>> {
+  let last: { value: T; at: number } | null = null;
+  let pending: Promise<{ value: T; at: number }> | null = null;
+  return async () => {
+    if (pending) return pending;
+    if (last && keep(last.value, now() - last.at)) return { ...last, cached: true };
+    pending = read()
+      .then((value) => (last = { value, at: now() }))
+      .finally(() => (pending = null));
+    return pending;
+  };
+}
+
+export interface UsageCache {
+  read(): Promise<Reading<UsageResult>>;
+}
+
+/**
+ * Each reading starts WSL on Windows, so it is repeated at once only while a runtime is active.
+ * With no runtime, or after an error, the last one is kept for `idleRecheckMs`.
+ */
+export function createUsageCache({
+  read,
+  now,
+  idleRecheckMs = IDLE_RECHECK_MS,
+}: {
+  read: () => Promise<UsageResult>;
+  now: () => number;
+  idleRecheckMs?: number;
+}): UsageCache {
+  const latest = remember(read, now, (result, age) => {
+    const active = "usage" in result && result.usage.assignments > 0;
+    return !active && age < idleRecheckMs;
+  });
+  return {
+    async read() {
+      const { value, ...reading } = await latest();
+      return { ...value, ...reading };
+    },
+  };
+}
+
+/** Keeps the result of the CLI check, so that listing the accounts does not start WSL each time. */
+export function createDiscovery({
+  discover: check,
+  now,
+  recheckMs = IDLE_RECHECK_MS,
+}: {
+  discover: (scope: UsageScope) => Promise<UsageAccount[]>;
+  now: () => number;
+  recheckMs?: number;
+}) {
+  const latest = remember(
+    () => check({ kind: "global" }),
+    now,
+    (_accounts, age) => age < recheckMs,
+  );
+  return async (scope: UsageScope): Promise<UsageAccount[]> =>
+    scope.kind === "global" ? (await latest()).value : [];
+}
+
+export async function fetchUsage(cache: UsageCache): Promise<UsageReport> {
+  const result = await cache.read();
+  if (!("usage" in result)) return failure(result.error);
+  const report = toReport(result.usage);
+  return result.cached && report.status === "available"
+    ? { ...report, observedAt: new Date(result.at).toISOString() }
+    : report;
+}
+
+/** For the alert watcher: null when the balance could not be read. */
+export async function latestUsage(cache: UsageCache): Promise<ColabUsage | null> {
+  const result = await cache.read();
+  return "usage" in result ? result.usage : null;
 }
 
 export interface ColabUsage {

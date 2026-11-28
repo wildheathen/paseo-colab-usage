@@ -1,17 +1,26 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import { startWatcher } from "./server/alerts";
-import { discover, fetchUsage, readUsage } from "./server/colab";
+import {
+  createDiscovery,
+  createUsageCache,
+  discover,
+  fetchUsage,
+  latestUsage,
+  readUsage,
+} from "./server/colab";
 import { alertSettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
+  // One cache for the Usage panel and the alert, so they never read twice.
+  const usage = createUsageCache({ read: () => readUsage(), now: () => Date.now() });
   server.registerUsageSource({
     id: "colab",
     label: "Google Colab",
     icon: "icon.svg",
     input: z.strictObject({}),
-    discover: (scope) => discover(scope),
-    fetch: (input) => fetchUsage(input),
+    discover: createDiscovery({ discover: (scope) => discover(scope), now: () => Date.now() }),
+    fetch: () => fetchUsage(usage),
   });
 
   const settings = server.registerSettings(alertSettings);
@@ -21,10 +30,7 @@ export default function contribute(server: PluginServerContext) {
       return state.status === "ready" ? state.values : null;
     },
     onSettingsChange: (listener) => settings.subscribe(() => listener()),
-    readUsage: async () => {
-      const result = await readUsage();
-      return "usage" in result ? result.usage : null;
-    },
+    readUsage: () => latestUsage(usage),
     send: (alert) => server.notifications.send(alert),
     now: () => Date.now(),
     setTimer: (run, delayMs) => {
