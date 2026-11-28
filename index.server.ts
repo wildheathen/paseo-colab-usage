@@ -4,7 +4,6 @@ import { startWatcher } from "./server/alerts";
 import {
   createDiscovery,
   createUsageCache,
-  discover,
   fetchUsage,
   latestUsage,
   readUsage,
@@ -12,14 +11,15 @@ import {
 import { alertSettings } from "./shared/settings";
 
 export default function contribute(server: PluginServerContext) {
-  // One cache for the Usage panel and the alert, so they never read twice.
+  // One cache for the Usage panel and the alert: they share the readings in progress and, with no
+  // active runtime, the last result.
   const usage = createUsageCache({ read: () => readUsage(), now: () => Date.now() });
   server.registerUsageSource({
     id: "colab",
     label: "Google Colab",
     icon: "icon.svg",
     input: z.strictObject({}),
-    discover: createDiscovery({ discover: (scope) => discover(scope), now: () => Date.now() }),
+    discover: createDiscovery({ cache: usage, now: () => Date.now() }),
     fetch: () => fetchUsage(usage),
   });
 

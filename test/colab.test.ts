@@ -78,6 +78,22 @@ test("a hanging program is stopped", async () => {
   assert.equal(result.timedOut, true);
 });
 
+test("a timeout resolves even if the output pipes stay open", async () => {
+  // The grandchild outlives the killed child and keeps its pipes, so "close" comes late.
+  const script = `require("node:child_process")
+    .spawn(process.execPath, ["-e", "setTimeout(() => {}, 8000)"], {
+      detached: true, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
+    })
+    .unref();
+  setTimeout(() => {}, 60000);`;
+  const started = Date.now();
+  const result = await runProcess(process.execPath, ["-e", script], 1000);
+  const elapsed = Date.now() - started;
+  assert.equal(result.timedOut, true);
+  assert.equal(result.code, null);
+  assert.ok(elapsed < 5000, `resolved after ${elapsed} ms`);
+});
+
 test("windows goes through wsl with the chosen distro", () => {
   const { file, args } = buildCommand("usage", "win32", {
     COLAB_USAGE_WSL_DISTRO: "Ubuntu",
@@ -211,9 +227,126 @@ test("only a report served from the cache says when it was read", async () => {
 });
 
 test("an error served from the cache is unchanged", async () => {
-  const { cache } = cached(broken);
+  const { state, cache } = cached(broken);
   await cache.read();
   assert.deepEqual(await fetchUsage(cache), { status: "error", ...broken });
+  assert.equal(state.reads, 1);
+});
+
+const signIn = {
+  error: "Sign in needed: run `colab usage` in a terminal (inside WSL on Windows).",
+};
+
+/** Reads with the given result, one minute after the previous reading. */
+async function readNext({ state, cache }: ReturnType<typeof cached>, result: UsageResult) {
+  state.now += MIN;
+  state.result = result;
+  return cache.read();
+}
+
+test("reads again at once after an error while a runtime is active", async () => {
+  const usage = cached(running);
+  await usage.cache.read();
+  await readNext(usage, broken);
+  assert.deepEqual(await readNext(usage, running), { ...running, at: 2 * MIN });
+  assert.equal(usage.state.reads, 3);
+});
+
+test("waits after 3 errors in a row while a runtime is active", async () => {
+  const usage = cached(running);
+  await usage.cache.read();
+  for (let i = 0; i < 3; i++) await readNext(usage, broken);
+  assert.equal(usage.state.reads, 4);
+  assert.deepEqual(await readNext(usage, running), { ...broken, at: 3 * MIN, cached: true });
+  assert.equal(usage.state.reads, 4);
+  // Still failing after the wait: wait again.
+  usage.state.now = 33 * MIN - 1;
+  await readNext(usage, broken);
+  await readNext(usage, running);
+  assert.equal(usage.state.reads, 5);
+});
+
+test("a successful reading restarts the count of errors", async () => {
+  const usage = cached(running);
+  await usage.cache.read();
+  for (const result of [broken, broken, running, broken, broken, running]) {
+    await readNext(usage, result);
+  }
+  assert.equal(usage.state.reads, 7);
+});
+
+test("waits at once when a sign-in is needed", async () => {
+  const usage = cached(running);
+  await usage.cache.read();
+  await readNext(usage, signIn);
+  assert.deepEqual(await readNext(usage, running), { ...signIn, at: MIN, cached: true });
+  assert.equal(usage.state.reads, 2);
+});
+
+test("the sign-in text from the command is the one that waits", async () => {
+  assert.deepEqual(
+    await readUsage(fake({ code: 1, stdout: "Enter the authorization code: " }), "linux", {}),
+    signIn,
+  );
+});
+
+test("waits after an error once the runtime is gone", async () => {
+  const usage = cached(running);
+  await usage.cache.read();
+  await readNext(usage, stopped);
+  usage.state.now = 40 * MIN;
+  await readNext(usage, broken);
+  await readNext(usage, running);
+  assert.equal(usage.state.reads, 3);
+});
+
+for (const [name, result] of [
+  ["no runtime", stopped],
+  ["an error", broken],
+] as const) {
+  test(`reads again after ${name} when the clock goes back`, async () => {
+    const { state, cache } = cached(result);
+    state.now = 10 * MIN;
+    await cache.read();
+    state.now = 10 * MIN - 1;
+    await cache.read();
+    assert.equal(state.reads, 2);
+  });
+}
+
+test("dates a reading from its start", async () => {
+  let now = 0;
+  let reads = 0;
+  const cache = createUsageCache({
+    read: async () => {
+      reads++;
+      now += 10_000;
+      return stopped;
+    },
+    now: () => now,
+  });
+  assert.deepEqual(await cache.read(), { ...stopped, at: 0 });
+  now = 30 * MIN;
+  await cache.read();
+  assert.equal(reads, 2);
+});
+
+test("concurrent calls all get the failure, and the next one reads again", async () => {
+  let reads = 0;
+  const cache = createUsageCache({
+    read: async () => {
+      if (++reads === 1) throw new Error("boom");
+      return stopped;
+    },
+    now: () => 0,
+  });
+  const results = await Promise.allSettled([cache.read(), cache.read()]);
+  assert.deepEqual(
+    results.map((result) => result.status === "rejected" && result.reason.message),
+    ["boom", "boom"],
+  );
+  assert.equal(reads, 1);
+  assert.deepEqual(await cache.read(), { ...stopped, at: 0 });
 });
 
 test("the alert watcher and the usage panel share the cache", async () => {
@@ -251,33 +384,100 @@ test("the watcher gets nothing from a failed reading", async () => {
   assert.deepEqual(await latestUsage(cached(running).cache), running.usage);
 });
 
+/** Discovery on a fake clock, counting the runs of the CLI check. */
+function discovery(result: UsageResult = broken) {
+  const usage = cached(result);
+  const check = { runs: 0, code: 0 as number | null, timedOut: false };
+  const find = createDiscovery({
+    cache: usage.cache,
+    run: async () => {
+      check.runs++;
+      return { code: check.code, stdout: "", stderr: "", timedOut: check.timedOut };
+    },
+    platform: "linux",
+    env: {},
+    now: () => usage.state.now,
+  });
+  return { ...usage, check, find };
+}
+
+const global = { kind: "global" } as const;
+const session = { kind: "session", provider: "claude", env: {} } as const;
+const found = [{ key: "default", input: {} }];
+
 for (const code of [0, 1]) {
   test(`remembers the CLI check for 30 minutes (exit ${code})`, async () => {
-    let now = 0;
-    let runs = 0;
-    const find = createDiscovery({
-      discover: (scope) =>
-        discover(
-          scope,
-          async () => {
-            runs++;
-            return { code, stdout: "", stderr: "", timedOut: false };
-          },
-          "linux",
-          {},
-        ),
-      now: () => now,
-    });
-    const global = { kind: "global" } as const;
-    const expected = code === 0 ? [{ key: "default", input: {} }] : [];
-    const both = await Promise.all([find(global), find(global)]);
-    assert.deepEqual(both, [expected, expected]);
-    now = 30 * MIN - 1;
+    const { state, check, find } = discovery();
+    check.code = code;
+    const expected = code === 0 ? found : [];
+    assert.deepEqual(await Promise.all([find(global), find(global)]), [expected, expected]);
+    state.now = 30 * MIN - 1;
     assert.deepEqual(await find(global), expected);
-    assert.equal(runs, 1);
-    assert.deepEqual(await find({ kind: "session", provider: "claude", env: {} }), []);
-    now = 30 * MIN;
+    assert.equal(check.runs, 1);
+    state.now = 30 * MIN;
     assert.deepEqual(await find(global), expected);
-    assert.equal(runs, 2);
+    assert.equal(check.runs, 2);
   });
 }
+
+test("session scope runs no check, with an empty or expired memory", async () => {
+  const { state, check, find } = discovery();
+  assert.deepEqual(await find(session), []);
+  assert.equal(check.runs, 0);
+  await find(global);
+  state.now = 31 * MIN;
+  assert.deepEqual(await find(session), []);
+  assert.equal(check.runs, 1);
+});
+
+test("checks again when the clock goes back", async () => {
+  const { state, check, find } = discovery();
+  state.now = 10 * MIN;
+  await find(global);
+  state.now = 10 * MIN - 1;
+  await find(global);
+  assert.equal(check.runs, 2);
+});
+
+test("does not remember a check that timed out", async () => {
+  const { check, find } = discovery();
+  Object.assign(check, { code: null, timedOut: true });
+  assert.deepEqual(await find(global), []);
+  Object.assign(check, { code: 0, timedOut: false });
+  assert.deepEqual(await find(global), found);
+  assert.equal(check.runs, 2);
+});
+
+test("a recent successful reading proves the CLI exists", async () => {
+  const { state, cache, check, find } = discovery(stopped);
+  check.code = 1;
+  await cache.read();
+  state.now = 30 * MIN - 1;
+  assert.deepEqual(await find(global), found);
+  assert.deepEqual(await find(session), []);
+  assert.equal(check.runs, 0);
+  state.now = 30 * MIN;
+  assert.deepEqual(await find(global), []);
+  assert.equal(check.runs, 1);
+});
+
+test("a later error does not hide a recent successful reading", async () => {
+  const usage = discovery(running);
+  await usage.cache.read();
+  await readNext(usage, broken);
+  assert.deepEqual(await usage.find(global), found);
+  assert.equal(usage.check.runs, 0);
+});
+
+test("a failed or future reading does not prove the CLI exists", async () => {
+  const failed = discovery(broken);
+  await failed.cache.read();
+  await failed.find(global);
+  assert.equal(failed.check.runs, 1);
+  const future = discovery(stopped);
+  future.state.now = 10 * MIN;
+  await future.cache.read();
+  future.state.now = 0;
+  await future.find(global);
+  assert.equal(future.check.runs, 1);
+});

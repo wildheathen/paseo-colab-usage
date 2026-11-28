@@ -15,8 +15,9 @@ Colab endpoint, so it can change or stop working at any time.
 
 The command runs on every refresh only while a machine is active. With no active machine, or after
 an error, the last result is kept for 30 minutes, so a newly started machine (or a sign-in just
-completed) can take up to 30 minutes to appear. The check that the command exists is also kept for
-30 minutes.
+completed) can take up to 30 minutes to appear. While a machine is active, a failed reading is
+repeated at the next refresh; after 3 failures in a row, or when a sign-in is needed, it waits 30
+minutes. The check that the command exists is also kept for 30 minutes, unless it timed out.
 
 ## Active machine alert
 Optional and **off by default**. Turn it on in **Settings > Plugins > Colab usage** (cog icon).
@@ -89,7 +90,7 @@ Environment variables of the Paseo daemon. Restart Paseo after changing them.
 |---|---|
 | No Google Colab card | The command was not found. Check it in a terminal, or set `COLAB_USAGE_CLI`, then refresh Usage after 30 minutes or reload the plugin. |
 | Sign in needed | Run `colab usage` in a terminal and complete the sign-in. The card updates within 30 minutes, or after a plugin reload. |
-| Timed out | WSL or the network was slow. It is read again after 30 minutes, or after a plugin reload. |
+| Timed out | WSL or the network was slow. It is read again after 30 minutes (sooner while a machine is active), or after a plugin reload. |
 | Unrecognized output | The CLI changed its output. Use version 0.8.0 or open an issue. |
 
 ## Develop
